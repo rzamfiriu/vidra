@@ -426,6 +426,7 @@ public sealed class AssemblyScanner : IDisposable
         {
             Kind = "object",
             Name = type.Name,
+            FullName = typeIdentity,
             Fields = fields.Count > 0 ? fields : null,
         };
     }

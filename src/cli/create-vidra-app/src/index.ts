@@ -15,6 +15,11 @@ import { exec, tryExecAsync } from "@vidra-dev/cli-shared/exec";
 import { scaffoldDir, type Replacements } from "./scaffold.js";
 import { ensureMauiWorkload } from "@vidra-dev/cli-shared/dotnet-toolchain";
 import { dim, footer, kv, lime, row, value, wordmark } from "@vidra-dev/cli-shared/theme";
+import {
+  sendTelemetry,
+  telemetryMode,
+  type ScaffoldStage,
+} from "@vidra-dev/cli-shared/telemetry";
 
 /** A dim "label   body" note line (body may contain its own colors). */
 const note = (label: string, body: string): string =>
@@ -37,7 +42,16 @@ const VIDRA_VERSION: string = JSON.parse(
 ).version;
 const SDK_VERSION = VIDRA_VERSION;
 
+// Detect whether we're running from the Vidra monorepo (source) vs installed
+// from npm. The SDK source tree only exists in the monorepo, so it's the
+// reliable signal — unlike the CLI's own package.json, which is always present.
+// In the monorepo we wire to local file/feed refs so changes can be tested
+// without publishing; otherwise we pin published versions.
+const isMonorepo = fs.existsSync(path.join(LOCAL_SDK_DIR, "package.json"));
+
 const main = async (): Promise<void> => {
+  const telemetry = telemetryMode({ devCheckout: isMonorepo });
+
   console.log();
   console.log(`  create-${lime("vidra")}-app`);
   console.log(footer(dim("scaffold a new vidra application")));
@@ -108,13 +122,6 @@ const main = async (): Promise<void> => {
   // XML (NuGet.Config). On Windows, native separators are `\`, which JSON
   // rejects as invalid escapes (\a, \u, ...). `toTextPath` normalizes to
   // forward slashes, which npm and NuGet accept on every OS.
-  // Detect whether we're running from the Vidra monorepo (source) vs installed
-  // from npm. The SDK source tree only exists in the monorepo, so it's the
-  // reliable signal — unlike the CLI's own package.json, which is always present.
-  // In the monorepo we wire to local file/feed refs so changes can be tested
-  // without publishing; otherwise we pin published versions.
-  const isMonorepo = fs.existsSync(path.join(LOCAL_SDK_DIR, "package.json"));
-
   const localFeedExists = isMonorepo && fs.existsSync(LOCAL_FEED_DIR);
   // Only emit the <add> local NuGet source when a local feed is actually
   // present (monorepo dev). In published mode an empty source value breaks
@@ -143,19 +150,36 @@ const main = async (): Promise<void> => {
     "{{localFeedSource}}": localFeedSource,
   };
 
-  const templateDir = path.join(TEMPLATES_DIR, "react-vite");
-  await scaffoldDir(templateDir, root, replacements);
+  const startedAt = performance.now();
+  let stage: ScaffoldStage = "templates";
+  try {
+    const templateDir = path.join(TEMPLATES_DIR, "react-vite");
+    await scaffoldDir(templateDir, root, replacements);
 
-  console.log(row({ glyph: "active", detail: dim("creating solution\u2026") }));
-  exec(`dotnet new sln -n ${projectName} --force`, root);
+    stage = "solution";
+    console.log(row({ glyph: "active", detail: dim("creating solution\u2026") }));
+    exec(`dotnet new sln -n ${projectName} --force`, root);
 
-  const slnFile = fs.existsSync(path.join(root, `${projectName}.slnx`))
-    ? `${projectName}.slnx`
-    : `${projectName}.sln`;
-  exec(
-    `dotnet sln ${slnFile} add src/${projectName}.Host/${projectName}.Host.csproj`,
-    root,
-  );
+    const slnFile = fs.existsSync(path.join(root, `${projectName}.slnx`))
+      ? `${projectName}.slnx`
+      : `${projectName}.sln`;
+    exec(
+      `dotnet sln ${slnFile} add src/${projectName}.Host/${projectName}.Host.csproj`,
+      root,
+    );
+  } catch (e) {
+    await sendTelemetry(
+      telemetry,
+      {
+        event: "app_created",
+        outcome: "failed",
+        durationMs: performance.now() - startedAt,
+        stage,
+      },
+      VIDRA_VERSION,
+    );
+    throw e;
+  }
 
   console.log(row({ glyph: "active", detail: dim("installing dependencies\u2026") }));
   // The root install provides the `vidra` CLI binary (via the vidra-cli
@@ -168,6 +192,8 @@ const main = async (): Promise<void> => {
     tryExecAsync("npm install", uiDir),
   ]);
   const npmOk = rootNpmOk && uiNpmOk;
+  // Stops before the workload gate, whose prompt and download would swamp it.
+  const durationMs = performance.now() - startedAt;
 
   console.log();
   console.log(
@@ -226,6 +252,18 @@ const main = async (): Promise<void> => {
     );
   }
   console.log();
+
+  await sendTelemetry(
+    telemetry,
+    {
+      event: "app_created",
+      outcome: "created",
+      durationMs,
+      npmInstallOk: npmOk,
+      mauiWorkloadReady: prereqsReady,
+    },
+    VIDRA_VERSION,
+  );
 };
 
 main().catch((e: Error) => {

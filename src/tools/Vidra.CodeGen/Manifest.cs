@@ -58,6 +58,9 @@ public sealed class TypeRef
     [JsonPropertyName("name")]
     public string? Name { get; init; } // for records/enums: the C# type name
 
+    [JsonIgnore]
+    public string? FullName { get; init; } // for records: the namespace-qualified C# type name
+
     [JsonPropertyName("fields")]
     public Dictionary<string, TypeRef>? Fields { get; init; } // for object/record types
 

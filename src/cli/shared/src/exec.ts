@@ -1,5 +1,4 @@
 import { execFileSync, execSync, spawn } from "node:child_process";
-import { dim, row } from "./theme.js";
 
 const toText = (value: Buffer | string | undefined): string => {
   if (value == null) return "";
@@ -78,13 +77,12 @@ export const formatBuildError = (error: unknown): string => {
   return picked.join("\n").trim();
 };
 
+/** Run a shell command, throwing an error that carries its output on failure. */
 export const exec = (cmd: string, cwd: string): void => {
   try {
     execSync(cmd, { cwd, stdio: "pipe" });
   } catch (e: unknown) {
-    console.error(row({ glyph: "error", detail: dim(`command failed: ${cmd}`) }));
-    console.error(dim(formatProcessError(e)));
-    process.exit(1);
+    throw new Error(`command failed: ${cmd}\n${formatProcessError(e)}`, { cause: e });
   }
 };
 

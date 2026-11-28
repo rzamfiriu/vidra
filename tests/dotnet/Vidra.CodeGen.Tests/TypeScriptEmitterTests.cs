@@ -86,8 +86,114 @@ public sealed class TypeScriptEmitterTests
         output.Should().Contain("export const createSample = (bridge: VidraBridge) => ({");
         output.Should().Contain("echo: (args: EchoArgs): Promise<EchoResult> =>");
         output.Should().Contain("bridge.unsafe.invoke(\"sample\", \"echo\", args),");
-        output.Should().Contain("export type Sample = ReturnType<typeof createSample>;");
+        output.Should().Contain("export type SampleContract = ReturnType<typeof createSample>;");
     }
+
+    [Fact]
+    public void EmitTypes_Matches_Snapshot()
+    {
+        var manifest = ScanFixture();
+        var emitter = new TypeScriptEmitter();
+
+        var actual = Normalize(emitter.EmitTypes(manifest)!);
+
+        if (ShouldUpdateSnapshots)
+        {
+            WriteSnapshot("types.ts", actual);
+            return;
+        }
+
+        var expected = ReadSnapshot("types.ts");
+        actual.Should().Be(expected);
+    }
+
+    // EchoArgs is used by both the sample and dialog contracts. Declaring it in
+    // each contract file made the barrel's two `export *` lines ambiguous (TS2308).
+    [Fact]
+    public void Dto_Shared_By_Two_Contracts_Is_Declared_Once_And_Re_Exported_By_Each()
+    {
+        var manifest = ScanFixture();
+        var emitter = new TypeScriptEmitter();
+
+        emitter.EmitTypes(manifest).Should().Contain("export interface EchoArgs {", Exactly.Once());
+        emitter.EmitContract("sample", manifest.Contracts["sample"]).Should()
+            .Contain("import type { EchoArgs, EchoResult } from \"./types.js\";")
+            .And.Contain("export type { EchoArgs, EchoResult };")
+            .And.NotContain("export interface");
+        emitter.EmitContract("dialog", manifest.Contracts["dialog"]).Should()
+            .Contain("import type { EchoArgs } from \"./types.js\";")
+            .And.Contain("export type { EchoArgs };");
+    }
+
+    [Fact]
+    public void EmitTypes_Returns_Null_When_No_Contract_Uses_A_Named_Dto()
+    {
+        var manifest = new Manifest();
+        manifest.Contracts["counter"] = new ContractManifest
+        {
+            JsMethods = { ["increment"] = new MethodManifest() },
+        };
+        var emitter = new TypeScriptEmitter();
+
+        emitter.EmitTypes(manifest).Should().BeNull();
+        emitter.EmitContract("counter", manifest.Contracts["counter"]).Should().NotContain("./types.js");
+    }
+
+    [Fact]
+    public void Dto_Named_After_Its_Contract_Does_Not_Collide_With_The_Contract_Type()
+    {
+        var manifest = EventContract("backupStatus", Record("MyApp.BackupStatus"));
+        var emitter = new TypeScriptEmitter();
+
+        emitter.EmitTypes(manifest).Should().Contain("export interface BackupStatus {");
+        emitter.EmitContract("backupStatus", manifest.Contracts["backupStatus"]).Should()
+            .Contain("export type { BackupStatus };")
+            .And.Contain("export type BackupStatusContract = ReturnType<typeof createBackupStatus>;");
+    }
+
+    [Fact]
+    public void EmitTypes_Rejects_A_Dto_Named_Like_A_Generated_Contract_Type()
+    {
+        var manifest = EventContract("backupStatus", Record("MyApp.BackupStatusContract"));
+
+        var emit = () => new TypeScriptEmitter().EmitTypes(manifest);
+
+        emit.Should().Throw<InvalidOperationException>().WithMessage(
+            "TypeScript type 'BackupStatusContract' would be generated for both C# type 'MyApp.BackupStatusContract' and contract 'backupStatus'. Rename one of them.");
+    }
+
+    [Fact]
+    public void EmitTypes_Rejects_Two_CSharp_Types_With_The_Same_Name()
+    {
+        var manifest = EventContract("backupStatus", Record("MyApp.Backup.Status"));
+        manifest.Contracts["jobs"] = new ContractManifest
+        {
+            NativeMethods = { ["getStatus"] = new MethodManifest { Returns = Record("MyApp.Jobs.Status") } },
+        };
+
+        var emit = () => new TypeScriptEmitter().EmitTypes(manifest);
+
+        emit.Should().Throw<InvalidOperationException>().WithMessage(
+            "TypeScript type 'Status' would be generated for both C# type 'MyApp.Backup.Status' and C# type 'MyApp.Jobs.Status'. Rename one of them.");
+    }
+
+    private static Manifest EventContract(string contractName, TypeRef payload)
+    {
+        var manifest = new Manifest();
+        manifest.Contracts[contractName] = new ContractManifest
+        {
+            Events = { ["changed"] = new EventManifest { Payload = payload } },
+        };
+        return manifest;
+    }
+
+    private static TypeRef Record(string fullName) => new()
+    {
+        Kind = "object",
+        Name = fullName[(fullName.LastIndexOf('.') + 1)..],
+        FullName = fullName,
+        Fields = new() { ["total"] = new TypeRef { Kind = "primitive", TsType = "number" } },
+    };
 
     [Fact]
     public void EmitContract_Emits_Handler_Factory_For_Js_Methods()
@@ -99,6 +205,7 @@ public sealed class TypeScriptEmitterTests
         output.Should().Contain("export const createDialogHandlers = (bridge: VidraBridge) => ({");
         output.Should().Contain("bridge.unsafe.handle(\"dialog\", \"confirm\", handler),");
         output.Should().Contain("export type DialogHandlers = ReturnType<typeof createDialogHandlers>;");
+        output.Should().NotContain("DialogContract");
     }
 
     // The runtime SDK is written without classes, function declarations, or
@@ -111,6 +218,7 @@ public sealed class TypeScriptEmitterTests
 
         var outputs = manifest.Contracts
             .Select(entry => emitter.EmitContract(entry.Key, entry.Value))
+            .Append(emitter.EmitTypes(manifest)!)
             .Append(emitter.EmitBarrel(manifest));
 
         foreach (var output in outputs)
@@ -137,12 +245,12 @@ public sealed class TypeScriptEmitterTests
     }
 
     [Fact]
-    public void EmitContract_Parenthesizes_Enum_Arrays()
+    public void EmitTypes_Parenthesizes_Enum_Arrays()
     {
         var manifest = ScanFixture();
         var emitter = new TypeScriptEmitter();
 
-        var output = emitter.EmitContract("sample", manifest.Contracts["sample"]);
+        var output = emitter.EmitTypes(manifest);
         output.Should().Contain("moods: (\"happy\" | \"neutral\" | \"sad\")[]");
     }
 
