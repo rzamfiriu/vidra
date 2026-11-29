@@ -1,6 +1,6 @@
 {
   "name": "vidra-cli",
-  "version": "0.6.2",
+  "version": "1.0.0",
   "description": "The vidra command: dev, build, updates and doctor for Vidra apps (React + .NET MAUI)",
   "type": "module",
   "bin": {

@@ -3,7 +3,7 @@
 The `vidra` command for [Vidra](https://vidra.build) apps: run the dev loop,
 build and sign installers, publish updates, and check your setup.
 
-> **Alpha:** APIs and commands may change between 0.x releases.
+> **Beta:** APIs and commands may still change between releases.
 
 ## Install
 

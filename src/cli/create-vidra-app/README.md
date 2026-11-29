@@ -3,7 +3,7 @@
 Scaffold a [Vidra](https://vidra.build) desktop app with a web UI and a
 C#/.NET native host.
 
-> **Alpha:** APIs and templates may change between 0.x releases.
+> **Beta:** APIs and templates may still change between releases.
 
 ## Create an app
 
@@ -41,6 +41,31 @@ npx vidra --help
 
 See the [getting started guide](https://vidra.build/docs/getting-started/) for
 project structure, development, and build options.
+
+## Telemetry
+
+When it finishes or fails, `create-vidra-app` sends one anonymous event to
+`https://vidra.build/api/telemetry` so we can see how many apps get created and
+where setup breaks. The event contains:
+
+- whether the app was created, and if not, which step failed
+- how long scaffolding took, including `npm install` but not the .NET MAUI
+  workload check or install
+- whether `npm install` succeeded and the .NET MAUI workload was ready
+- the Vidra version, Node.js version, operating system, and CPU architecture
+
+It never includes your project name, app ID, file paths, error messages, or any
+identifier for you or your machine. Nothing else in Vidra sends telemetry.
+
+Opt out by setting either variable before running the scaffolder:
+
+```bash
+VIDRA_TELEMETRY=0 npm create vidra-app@latest
+DO_NOT_TRACK=1 npm create vidra-app@latest
+```
+
+Nothing is sent in CI (when `CI` is set). To see exactly what would be sent
+without sending it, set `VIDRA_TELEMETRY_DEBUG=1`.
 
 ## License
 

@@ -3,7 +3,7 @@
 Framework-agnostic TypeScript SDK for the
 [Vidra](https://vidra.build) bridge.
 
-> **Alpha:** APIs may change between 0.x releases.
+> **Beta:** APIs may still change between releases.
 
 ## Install
 

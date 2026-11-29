@@ -13,7 +13,7 @@
 
 </div>
 
-> **Alpha:** APIs and templates may change between 0.x releases.
+> **Beta:** APIs and templates may still change between releases.
 
 Vidra runs React, Vue, Svelte, Solid, or plain HTML in the operating system's
 WebView. Your native code stays in C#, and generated TypeScript and C# contracts
