@@ -241,7 +241,7 @@ public sealed class AssemblyScannerTests
         }
     }
 
-    private static void EmitAssembly(
+    internal static void EmitAssembly(
         string output,
         string source,
         params string[] extraReferences)
